@@ -304,7 +304,7 @@ describe('API (e2e)', () => {
     expect(profile.body).not.toHaveProperty('refresh_token_hash');
 
     const secondPage = await request(app.getHttpServer())
-      .get('/profile/list?page=2&limit=2')
+      .get('/users?page=2&limit=2')
       .set('Authorization', authorization)
       .expect(200);
 
@@ -313,7 +313,7 @@ describe('API (e2e)', () => {
     ).toEqual(['alphabet']);
 
     const filtered = await request(app.getHttpServer())
-      .get('/profile/list?login=alp')
+      .get('/users?login=alp')
       .set('Authorization', authorization)
       .expect(200);
 
@@ -372,7 +372,7 @@ describe('API (e2e)', () => {
       .send(testUser('active-user'))
       .expect(201);
     const profiles = await request(app.getHttpServer())
-      .get('/profile/list')
+      .get('/users')
       .set('Authorization', `Bearer ${activeUser.body.accessToken}`)
       .expect(200);
 
