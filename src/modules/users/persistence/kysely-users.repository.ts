@@ -1,6 +1,5 @@
-import { Inject, Injectable } from '@nestjs/common';
-import { DATABASE } from '../../../database/database.module.js';
-import { Kysely, sql } from 'kysely';
+import { Injectable } from '@nestjs/common';
+import { sql } from 'kysely';
 import { UsersRepository } from '../users.repository.js';
 import type { User } from '../types/user.js';
 import { mapUserRow } from './user.mapper.js';
@@ -8,18 +7,21 @@ import { Database } from '../../../database/database.types.js';
 import { NewUserData } from '../types/new-user.js';
 import { PublicProfile } from '../types/public-profile.js';
 import { UpdateProfileData } from '../types/update-profile-data.js';
+import { TransactionHost } from '@nestjs-cls/transactional';
+import { TransactionalAdapterKysely } from '@nestjs-cls/transactional-adapter-kysely';
 
 @Injectable()
 export class KyselyUsersRepository extends UsersRepository {
   constructor(
-    @Inject(DATABASE)
-    private readonly db: Kysely<Database>,
+    private readonly txHost: TransactionHost<
+      TransactionalAdapterKysely<Database>
+    >,
   ) {
     super();
   }
 
   async findByLogin(login: string): Promise<User | undefined> {
-    const row = await this.db
+    const row = await this.txHost.tx
       .selectFrom('users')
       .selectAll()
       .where('login', '=', login)
@@ -29,7 +31,7 @@ export class KyselyUsersRepository extends UsersRepository {
   }
 
   async findActiveByLogin(login: string): Promise<User | undefined> {
-    const row = await this.db
+    const row = await this.txHost.tx
       .selectFrom('users')
       .selectAll()
       .where('login', '=', login)
@@ -40,7 +42,7 @@ export class KyselyUsersRepository extends UsersRepository {
   }
 
   async findByEmail(email: string): Promise<User | undefined> {
-    const row = await this.db
+    const row = await this.txHost.tx
       .selectFrom('users')
       .selectAll()
       .where('email', '=', email)
@@ -50,7 +52,7 @@ export class KyselyUsersRepository extends UsersRepository {
   }
 
   async findById(userId: number): Promise<User | undefined> {
-    const row = await this.db
+    const row = await this.txHost.tx
       .selectFrom('users')
       .selectAll()
       .where('id', '=', userId)
@@ -61,7 +63,7 @@ export class KyselyUsersRepository extends UsersRepository {
   }
 
   async findByIdForUpdate(userId: number) {
-    const row = await this.db
+    const row = await this.txHost.tx
       .selectFrom('users')
       .selectAll()
       .where('id', '=', userId)
@@ -73,7 +75,7 @@ export class KyselyUsersRepository extends UsersRepository {
   }
 
   async create(data: NewUserData): Promise<User> {
-    const row = await this.db
+    const row = await this.txHost.tx
       .insertInto('users')
       .values({
         login: data.login,
@@ -93,7 +95,7 @@ export class KyselyUsersRepository extends UsersRepository {
     userId: number,
     refreshTokenHash: string | null,
   ): Promise<void> {
-    await this.db
+    await this.txHost.tx
       .updateTable('users')
       .set({
         refresh_token_hash: refreshTokenHash,
@@ -107,7 +109,7 @@ export class KyselyUsersRepository extends UsersRepository {
     offset: number,
     login: string,
   ): Promise<PublicProfile[]> {
-    let query = this.db
+    let query = this.txHost.tx
       .selectFrom('users')
       .select(['id', 'login', 'age', 'description'])
       .where('deleted_at', 'is', null)
@@ -123,7 +125,7 @@ export class KyselyUsersRepository extends UsersRepository {
   }
 
   async updateProfile(userId: number, data: UpdateProfileData) {
-    return this.db
+    return this.txHost.tx
       .updateTable('users')
       .set(data)
       .where('id', '=', userId)
@@ -133,7 +135,7 @@ export class KyselyUsersRepository extends UsersRepository {
   }
 
   async deleteProfile(userId: number): Promise<boolean> {
-    const result = await this.db
+    const result = await this.txHost.tx
       .updateTable('users')
       .set({
         deleted_at: sql`now()`,

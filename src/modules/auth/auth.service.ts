@@ -5,13 +5,14 @@ import {
 } from '@nestjs/common';
 import type { RegisterDto } from './dto/register.dto.js';
 import type { User } from '../users/types/user.js';
+import { type NewUserData } from '../users/types/new-user.js';
+import { type TokenPair } from './types/token-pair.js';
 import { LoginDto } from './dto/login.dto.js';
 import { HashService } from './services/hash.service.js';
 import { TokenService } from './services/token.service.js';
 import { normalizeEmail } from '../../common/utils/normalize-email.js';
 import { UsersService } from '../users/users.service.js';
-import { TokenPair } from './types/token-pair.js';
-import { UsersTransaction } from '../users/types/users-transaction.js';
+import { Transactional } from '@nestjs-cls/transactional';
 
 @Injectable()
 export class AuthService {
@@ -23,28 +24,19 @@ export class AuthService {
 
   async register(dto: RegisterDto): Promise<TokenPair> {
     await this.ensureLoginAvailable(dto.login);
+
     const normalizedEmail = normalizeEmail(dto.email);
     await this.ensureEmailAvailable(normalizedEmail);
+
     const passwordHash = await this.hashService.hash(dto.password);
 
-    const data = {
+    return this.persistRegistration({
       login: dto.login,
       email: normalizedEmail,
       age: dto.age,
       description: dto.description,
       passwordHash,
       refreshTokenHash: null,
-    };
-
-    return this.usersService.transaction(async (trx) => {
-      const user = await this.usersService.create(data, trx);
-
-      const tokens = await this.tokenService.issueTokens(user.id);
-      const refreshHash = await this.hashService.hash(tokens.refreshToken);
-
-      await this.usersService.updateRefreshTokenHash(user.id, refreshHash, trx);
-
-      return tokens;
     });
   }
 
@@ -62,28 +54,7 @@ export class AuthService {
   async refresh(refreshToken: string): Promise<TokenPair> {
     const jwt = await this.tokenService.verifyRefreshToken(refreshToken);
 
-    return this.usersService.transaction(async (trx) => {
-      const user = await this.usersService.findForRefreshRotation(jwt.sub, trx);
-
-      if (!user?.refreshTokenHash) {
-        throw new UnauthorizedException('Недействительный refresh-токен');
-      }
-
-      const isValid = await this.hashService.verify(
-        user.refreshTokenHash,
-        refreshToken,
-      );
-
-      if (!isValid) {
-        throw new UnauthorizedException('Недействительный refresh-токен');
-      }
-
-      const tokens = await this.tokenService.issueTokens(user.id);
-
-      await this.hashAndUpdateRefreshToken(user.id, tokens.refreshToken, trx);
-
-      return tokens;
-    });
+    return this.rotateRefreshToken(jwt.sub, refreshToken);
   }
 
   private async ensureLoginAvailable(login: string): Promise<void> {
@@ -124,10 +95,46 @@ export class AuthService {
   private async hashAndUpdateRefreshToken(
     userId: number,
     refreshToken: string,
-    trx?: UsersTransaction,
   ): Promise<void> {
     const hash = await this.hashService.hash(refreshToken);
 
-    await this.usersService.updateRefreshTokenHash(userId, hash, trx);
+    await this.usersService.updateRefreshTokenHash(userId, hash);
+  }
+
+  @Transactional()
+  private async persistRegistration(data: NewUserData): Promise<TokenPair> {
+    const user = await this.usersService.create(data);
+    const tokens = await this.tokenService.issueTokens(user.id);
+    const refreshHash = await this.hashService.hash(tokens.refreshToken);
+
+    await this.usersService.updateRefreshTokenHash(user.id, refreshHash);
+
+    return tokens;
+  }
+
+  @Transactional()
+  private async rotateRefreshToken(
+    userId: number,
+    refreshToken: string,
+  ): Promise<TokenPair> {
+    const user = await this.usersService.findForRefreshRotation(userId);
+
+    if (!user?.refreshTokenHash) {
+      throw new UnauthorizedException('Недействительный refresh-токен');
+    }
+
+    const isValid = await this.hashService.verify(
+      user.refreshTokenHash,
+      refreshToken,
+    );
+
+    if (!isValid) {
+      throw new UnauthorizedException('Недействительный refresh-токен');
+    }
+
+    const tokens = await this.tokenService.issueTokens(user.id);
+    await this.hashAndUpdateRefreshToken(user.id, tokens.refreshToken);
+
+    return tokens;
   }
 }

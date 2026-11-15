@@ -10,35 +10,26 @@ import { normalizeEmail } from '../../common/utils/normalize-email.js';
 import { OwnProfile } from './types/own-profile.js';
 import { PublicProfile } from './types/public-profile.js';
 import { User } from './types/user.js';
-import { UsersTransaction } from './types/users-transaction.js';
-import { UsersUnitOfWork } from './users-unit-of-work.js';
 import { UpdateProfileData } from './types/update-profile-data.js';
 import { NewUserData } from './types/new-user.js';
 
 @Injectable()
 export class UsersService {
-  constructor(
-    private readonly usersRepository: UsersRepository,
-    private readonly usersUnitOfWork: UsersUnitOfWork,
-  ) {}
+  constructor(private readonly usersRepository: UsersRepository) {}
 
-  create(data: NewUserData, trx?: UsersTransaction): Promise<User> {
-    return this.repositoryFor(trx).create(data);
+  create(data: NewUserData): Promise<User> {
+    return this.usersRepository.create(data);
   }
 
-  findForRefreshRotation(
-    userId: number,
-    trx: UsersTransaction,
-  ): Promise<User | undefined> {
-    return this.repositoryFor(trx).findByIdForUpdate(userId);
+  findForRefreshRotation(userId: number): Promise<User | undefined> {
+    return this.usersRepository.findByIdForUpdate(userId);
   }
 
   updateRefreshTokenHash(
     userId: number,
     refreshTokenHash: string | null,
-    trx?: UsersTransaction,
   ): Promise<void> {
-    return this.repositoryFor(trx).updateRefreshTokenHash(
+    return this.usersRepository.updateRefreshTokenHash(
       userId,
       refreshTokenHash,
     );
@@ -54,10 +45,6 @@ export class UsersService {
 
   findActiveByLogin(login: string): Promise<User | undefined> {
     return this.usersRepository.findActiveByLogin(login);
-  }
-
-  transaction<T>(work: (trx: UsersTransaction) => Promise<T>): Promise<T> {
-    return this.usersUnitOfWork.execute(work);
   }
 
   async getProfile(userId: number): Promise<OwnProfile> {
@@ -139,13 +126,5 @@ export class UsersService {
     if (!isDeleted) {
       throw new NotFoundException('Пользователь не найден');
     }
-  }
-
-  private repositoryFor(trx?: UsersTransaction): UsersRepository {
-    if (trx) {
-      return this.usersUnitOfWork.repositoryFor(trx);
-    }
-
-    return this.usersRepository;
   }
 }
